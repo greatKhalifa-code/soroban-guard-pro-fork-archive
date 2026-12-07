@@ -1,4 +1,19 @@
-# soroban-guard
+# soroban-guard-pro
+
+> **Derivative of [`Steller-Base/soroban-guard`](https://github.com/Steller-Base/soroban-guard)** (MIT License, original author Segun Akinola `@Primex-hub` and contributors — see [LICENSE](LICENSE) and [CONTRIBUTORS.md](CONTRIBUTORS.md)).
+
+**soroban-guard-pro** extends `soroban-guard` — a fast, dependency-free static security linter for [Soroban](https://soroban.stellar.org/) smart contracts on the Stellar network — with CI and editor-pipeline ergonomics:
+
+- **`--stdin` streaming analysis:** Lint Soroban Rust contract source directly from standard input (`<stdin>`) without creating temporary files.
+- **`--output <file>` report writing:** Write text, JSON, or SARIF 2.1.0 security reports straight to disk cleanly without mixing stdout.
+- **Enriched JSON diagnostics:** JSON output now includes the linter `"version"`, per-finding `"end_column"` spans, and offending source `"snippet"` lines for downstream IDE/CI integrations.
+
+```bash
+# Lint Soroban contract code via stdin with enriched JSON written to disk
+cat contracts/escrow.rs | soroban-guard --stdin --format json --output guard-report.json
+```
+
+---
 
 [![CI](https://github.com/Steller-Base/soroban-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/Steller-Base/soroban-guard/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)

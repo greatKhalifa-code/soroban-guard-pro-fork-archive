@@ -50,26 +50,35 @@ pub fn render_json(findings: &[Finding]) -> String {
     let items: Vec<String> = findings
         .iter()
         .map(|finding| {
+            let end_column = finding
+                .snippet
+                .trim_end()
+                .chars()
+                .count()
+                .max(finding.column);
             format!(
-                "{{\"rule\":\"{}\",\"title\":\"{}\",\"severity\":\"{}\",\"path\":\"{}\",\"line\":{},\"column\":{},\"message\":\"{}\"}}",
+                "{{\"rule\":\"{}\",\"title\":\"{}\",\"severity\":\"{}\",\"path\":\"{}\",\"line\":{},\"column\":{},\"end_column\":{},\"message\":\"{}\",\"snippet\":\"{}\"}}",
                 escape(finding.rule_id),
                 escape(finding.title),
                 finding.severity.as_str(),
                 escape(&finding.path),
                 finding.line,
                 finding.column,
-                escape(&finding.message)
+                end_column,
+                escape(&finding.message),
+                escape(finding.snippet.trim())
             )
         })
         .collect();
 
     let (high, medium, low) = counts(findings);
     format!(
-        "{{\"summary\":{{\"total\":{},\"high\":{},\"medium\":{},\"low\":{}}},\"findings\":[{}]}}",
+        "{{\"summary\":{{\"total\":{},\"high\":{},\"medium\":{},\"low\":{}}},\"version\":\"{}\",\"findings\":[{}]}}",
         findings.len(),
         high,
         medium,
         low,
+        escape(env!("CARGO_PKG_VERSION")),
         items.join(",")
     )
 }

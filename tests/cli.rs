@@ -460,3 +460,73 @@ fn severity_does_not_change_exit_code() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn stdin_scans_soroban_source_and_enriches_json() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut child = bin()
+        .args(["--stdin", "--format", "json", "--fail-on", "none"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn soroban-guard with --stdin");
+
+    {
+        let stdin = child.stdin.as_mut().expect("open stdin");
+        stdin
+            .write_all(b"pub fn transfer(env: Env, amount: i128) {\n    unsafe { }\n}\n")
+            .expect("write stdin");
+    }
+
+    let output = child.wait_with_output().expect("wait for soroban-guard");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"version\":\""), "missing version: {stdout}");
+    assert!(
+        stdout.contains("\"path\":\"<stdin>\""),
+        "expected <stdin> path: {stdout}"
+    );
+    assert!(
+        stdout.contains("\"end_column\":"),
+        "expected end_column in JSON finding: {stdout}"
+    );
+    assert!(
+        stdout.contains("\"snippet\":\"unsafe { }\""),
+        "expected source snippet in JSON finding: {stdout}"
+    );
+}
+
+#[test]
+fn output_flag_writes_report_to_file() {
+    let dir = temp_project("output-flag");
+    let out_file = dir.join("report.json");
+    let out_str = out_file.to_string_lossy().to_string();
+
+    let output = bin()
+        .args([
+            vulnerable_fixture().as_str(),
+            "--format",
+            "json",
+            "--output",
+            out_str.as_str(),
+            "--fail-on",
+            "none",
+        ])
+        .output()
+        .expect("run binary");
+
+    assert!(output.status.success());
+    assert!(
+        output.stdout.is_empty(),
+        "stdout should be empty when --output is given"
+    );
+    let report = std::fs::read_to_string(&out_file).expect("read output report");
+    assert!(report.contains("\"version\":\""));
+    assert!(report.contains("\"findings\":["));
+    assert!(report.contains("\"end_column\":"));
+    assert!(report.contains("\"snippet\":"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

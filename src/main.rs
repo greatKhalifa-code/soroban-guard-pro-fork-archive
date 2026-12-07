@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::HashSet;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -13,6 +13,8 @@ const DEFAULT_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 struct Options {
     paths: Vec<String>,
+    use_stdin: bool,
+    output_path: Option<String>,
     format: String,
     fail_on: Option<Severity>,
     fail_on_provided: bool,
@@ -41,6 +43,8 @@ fn main() -> ExitCode {
 fn run(args: Vec<String>) -> Result<ExitCode, String> {
     let mut options = Options {
         paths: Vec::new(),
+        use_stdin: false,
+        output_path: None,
         format: "text".to_string(),
         fail_on: Some(Severity::High),
         fail_on_provided: false,
@@ -68,6 +72,12 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
             "scan" => {}
+            "--stdin" => options.use_stdin = true,
+            "--output" => {
+                i += 1;
+                let value = args.get(i).ok_or("--output requires a value")?;
+                options.output_path = Some(value.clone());
+            }
             "--list-rules" => options.list_rules = true,
             "--format" => {
                 i += 1;
@@ -153,7 +163,7 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    if options.paths.is_empty() {
+    if options.paths.is_empty() && !options.use_stdin {
         print_help();
         return Err("no input paths provided".to_string());
     }
@@ -209,11 +219,41 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
     for path in &options.paths {
         collect_files(Path::new(path), &exclude, &mut files, options.strict)?;
     }
-    if files.is_empty() {
+    if files.is_empty() && !options.use_stdin {
         eprintln!("warning: no .rs files found in the provided paths");
     }
 
     let mut findings = Vec::new();
+    if options.use_stdin {
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("failed to read from stdin: {error}"))?;
+        if bytes.len() as u64 > options.max_file_bytes {
+            let message = format!(
+                "skipping <stdin>: {} bytes exceeds the {} byte limit (raise --max-file-bytes to scan it)",
+                bytes.len(),
+                options.max_file_bytes
+            );
+            if options.strict {
+                return Err(message);
+            }
+            eprintln!("warning: {message}");
+        } else {
+            match String::from_utf8(bytes) {
+                Ok(source) => {
+                    findings.append(&mut scan_source("<stdin>", &source, &config));
+                }
+                Err(error) => {
+                    let message = format!("failed to read <stdin> as UTF-8: {error}");
+                    if options.strict {
+                        return Err(message);
+                    }
+                    eprintln!("warning: skipping <stdin>: {message}");
+                }
+            }
+        }
+    }
     for file in &files {
         let metadata = match std::fs::metadata(file) {
             Ok(metadata) => metadata,
@@ -279,8 +319,13 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
         "sarif" => report::render_sarif(&displayed),
         _ => report::render_text(&displayed),
     };
-    print!("{output}");
-    let _ = std::io::stdout().flush();
+    if let Some(out_path) = &options.output_path {
+        std::fs::write(out_path, &output)
+            .map_err(|error| format!("failed to write output {out_path}: {error}"))?;
+    } else {
+        print!("{output}");
+        let _ = std::io::stdout().flush();
+    }
 
     let failed = if options.write_baseline.is_some() {
         false
@@ -430,12 +475,15 @@ fn print_help() {
 
 USAGE:
     soroban-guard [scan] <PATH>... [OPTIONS]
+    soroban-guard [scan] --stdin [OPTIONS]
     soroban-guard --list-rules
 
 ARGS:
     <PATH>...              Files or directories to scan (directories are searched recursively)
 
 OPTIONS:
+    --stdin                Read Soroban contract Rust source from standard input
+    --output <file>        Write the rendered report to <file> instead of stdout
     --format <fmt>         Output format: text, json, or sarif (default: text)
     --fail-on <level>      Exit non-zero when a finding at or above this level is present.
                            Levels: low, medium, high, none (default: high)
